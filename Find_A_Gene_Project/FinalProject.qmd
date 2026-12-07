@@ -1,0 +1,271 @@
+---
+title: "BIMM-143 Find-a-Gene Project"
+author: "Yatheesh Unadi"
+format: pdf
+toc: true
+execute:
+  warning: false
+  message: false
+---
+
+**UCSD email:** vunadi@ucsd.edu  
+**PID:** 200030690
+
+
+## Q1: Background
+
+**Protein Name:** RBP4 (retinol-binding protein 4)
+
+**Species:** *Homo sapiens*
+
+**Accession Number:** P02753
+
+Function: Specific carrier for vitamin A in the blood delivering it from hepatic stores to peripheral tissues. Also functions as adipokine and hepatokine which significantly influences metabolism by modulating insulin sensitivity and contributing to insulin resistance, regulating gluconeogenesis in the liver, and triggering inflammatory responses in adipose tissue and immune cells. 
+\newpage
+
+## Q2: Blast search of protein
+
+**Blast search:** TBlastn
+
+**Database:** Expressed sequence tags (EST)
+
+**Filtered by organism:** Amphibians (Taxid: 8292)
+
+![A screenshot of the hits from the TBlastn search of the original protein.](Q2Hits.png)
+
+![A screenshot of the alignment between the query protein and my chosen novel protein](Q2Alignment.png)
+
+\newpage
+
+## Q3: About the novel protein
+
+**Name:** Ag2_p47_I4_M13R AG Ambystoma tigrinum tigrinum cDNA, mRNA sequence
+
+**Species:** *Ambystoma tigrinum*
+
+**E-value:** 2e-93
+
+**Percent identity:** 69.61%
+
+**Coverage:** 90%
+
+**ORF from EMBOSS Transeq**: 
+
+">NOVEL_Ambystoma_tigrinum putative retinol-binding protein 4 [Ambystoma tigrinum] (CN064263.1, frame 1)
+MDMKACGLLVALGFVASCLAERDCTVSNFPVMQNFDR
+YRYTGTWYAMAKKDPEGLFLLDNIVAKFTVDDYGRMLATAKGRVVIFGGFQLCADMVGIF
+TDTDDPAKFVMQYRGLLAYLENGQDPHWVVDTDYDTYALHYSCRRLNDDGTCADSYSFVF
+SRDPNGLTPEAQRIVRKRQKELCLDREYRMVAHNGYCEGNKYE"
+
+![Image of the full EMBOSS Transeq job.](EMBOSS.png)
+
+\newpage
+
+## Q4: Is this protein really novel?
+
+![Hits of the novel protein in the Blastp search of the nr database](Q4Hits.png)
+
+![Alignment of the first hit. There seem to be two differences in positions 189 and 196.](Q4Alignment.png)
+
+\newpage
+
+## Q5: Multiple Sequence Alignment
+
+| Species | Common name | Accession | Group |
+|---|---|---|---|
+| *Ambystoma tigrinum * | Tiger salamander | CN064263.1 | Salamander |
+| *Ambystoma mexicanum* | Axolotl | XP_069467453.1 | Salamander |
+| *Pleurodeles waltl* | Iberian ribbed newt | XP_069095936.1 | Salamander |
+| *Triturus cristatus* | Northern Crested newt | XP_085462232.1 | Salamander |
+| *Microcaecilia unicolor* | Tiny Cayenne Caecilian | XP_030058896.1 | Caecilian |
+| *Ascaphus truei* | Coastal Tailed frog | XP_075468936.1 | Frog |
+| *Bufo bufo* | Common toad | XP_040294407.1 | Frog |
+| *Dendrobates tinctorius* | Dyeing poison dart frog | XP_073411936.1 | Frog |
+| *Homo sapiens* | Human | P02753 | Mammal |
+| *Mus musculus* | House mouse | NP_035385.1 | Mammal |
+| *Gallus gallus* | Chicken | P41263 | Bird |
+| *Danio rerio* | Zebrafish | NP_570995.1 | Fish |
+
+To trim the MSA:
+
+```{r}
+library(bio3d)
+aln <- read.fasta("rbp4_aln_raw.fasta")
+
+gi    <- gap.inspect(aln$ali) 
+first <- min(gi$f.inds)
+last  <- max(gi$f.inds)
+
+trimmed <- aln
+trimmed$ali <- aln$ali[, first:last]
+
+write.fasta(trimmed, file = "rbp4_aln_trimmed.fasta")
+```
+
+Displaying the MSA:
+
+```{r}
+#| fig-width: 10
+#| fig-height: 10
+library(ggmsa)
+aln_file <- "rbp4_aln_trimmed.fasta"
+ggmsa(aln_file, color = "Chemistry_AA",
+      char_width = 0.5, seq_name = TRUE) +
+  facet_msa(field = 60)
+```
+
+\newpage
+
+## Q6: Phylogenetic Tree
+
+![A phylogenetic tree derived from the trimmed MSA.](PhyloTree.png)
+
+\newpage
+
+## Q7: Heatmap
+
+```{r}
+#| fig-width: 9
+#| fig-height: 9
+
+aln <- read.fasta(aln_file)
+ide <- seqidentity(aln)          
+
+heatmap(ide,
+        margins = c(14, 14),     
+        cexRow  = 1.0,
+        cexCol  = 1.0,
+        col     = hcl.colors(50, "Reds", rev = TRUE),
+        symm    = TRUE)
+```
+
+\newpage
+
+## Q8: Similar Atomic Resolution Structures
+
+> *Was unable to get R to run the blast.pdb() without it hanging so I used the online web server.
+
+```{r}
+aln <- read.fasta("rbp4_aln_trimmed.fasta")
+
+
+cons <- consensus(aln, cutoff = 0.3)
+query <- cons$seq
+
+#to remove any gaps/unresolved positions
+query <- query[!query %in% c("-", "x")]   
+
+length(query)                              
+seq_str <- paste(query, collapse = "")
+
+# split into 60-character lines
+starts <- seq(1, nchar(seq_str), by = 60)
+lines  <- substring(seq_str, starts, starts + 59)
+
+cat(">RBP4_consensus", lines, sep = "\n")
+```
+
+![A screenshot of the hits from the consensus sequence.](PDBHits.png)
+
+```{r}
+#| figure_cap:
+ids  <- c("1IIU", "1JYJ", "1BRP", "1AQB")
+anno <- pdb.annotate(ids)
+
+final <- data.frame(
+  PDB_ID     = ids,
+  Evalue     = c("2e-95", "4e-95", "1e-94" ,"9e-91"),
+  Identity   = c("72.09%", "70.86%", "70.86%", "66.86%"),
+  Technique  = anno$experimentalTechnique,
+  Resolution = anno$resolution,
+  Source     = anno$source,
+  Common_Name = c("Chicken", "Human", "Human", "Domestic pig")
+)
+knitr::kable(final, row.names = FALSE, )
+```
+Included a 4th option because of the top 3 hits, the two human proteins were technically the same molecule but had slightly different structures when viewed in Mol* so I included another one of a different species just to be safe.
+
+![A screenshot of the two human molecules superimposed on each other to show similarities as well as slight differences in structure.](1JYJ-1BRP.png)
+
+## Q9: AlphaFold and Mol* Viewer
+
+### Residue conservation from alignment file
+
+```{r}
+results_dir <- "FinalGeneProject_Yadish_378e9/"
+
+pdb_files <- list.files(path = results_dir, pattern = "\\.pdb$", full.names = TRUE)
+basename(pdb_files)
+
+aln_file <- list.files(path = results_dir, pattern = "\\.a3m$", full.names = TRUE)
+aln_file
+
+# a3m files mark insertions with lowercase letters; remove them so all
+# sequences have the same length as the 200-aa query
+raw <- readLines(aln_file[1])
+raw <- raw[!grepl("^#", raw)] # drop the "#200 1" header line
+is_hdr <- startsWith(raw, ">")
+raw[!is_hdr] <- gsub("[a-z]", "", raw[!is_hdr])
+clean_file <- file.path(results_dir, "novel_RBP4_clean.fasta")
+writeLines(raw, clean_file)
+
+aln <- read.fasta(clean_file, to.upper = TRUE)
+
+
+dim(aln$ali)
+```
+```{r}
+sim <- conserv(aln)
+plotb3(sim, ylab = "Conservation Score", xlab = "Residue position (novel RBP4)")
+
+con <- consensus(aln, cutoff = 0.9)
+con$seq
+```
+
+```{r}
+# Fraction of aligned (non-gap) sequences identical to the query residue
+query    <- aln$ali[1, ]
+coverage <- colMeans(aln$ali != "-")
+ident    <- sapply(seq_along(query), function(i) {
+  col <- aln$ali[, i]
+  mean(col[col != "-"] == query[i])
+})
+
+cutoff <- 0.9                                   
+
+# coverage filter drops the signal peptide/tail
+cons_res <- which(ident >= cutoff & coverage >= 0.5) 
+length(cons_res)
+
+# Select these positions Mol* and apply spacefill to this selection
+paste0(query[cons_res], cons_res)               
+```
+
+![Model of the sequence with Cartoon representation colored by pLDDT scores](CartoonAlphaFold.png)
+
+![Model of the sequence with the functional conserved residues represented with spacefill representation.](SpaceFillAlphaFold.png)
+
+## Q10
+
+### i:CASTpFOLD molecule binding sites
+
+![A screenshot showing the largest predicted pocket negative space.](CASTpFold_j_6b17003c7a8ce_Screenshot.png)
+
+Area (SA) (Å2):307.974
+Volume (SA) (Å3):186.467
+
+### ii:ChEMBL
+
+The top hit was Retinol-binding protein 4 of Homo sapiens with the ChEMBL Target Id: CHEMBL3100
+
+![A screenshot showing the Associated Assays of the top hit human rbp4](AssociatedAssays.png)
+
+![A screenshot showing the ligand efficiencies of the top hit human rbp4](LigandEfficiencies.png)
+
+### iii: Druggability Discussion
+
+This novel protein shows high druggability. The CASTpFOLD screenshot shows a large well-defined pocket to bind molecules. The ChEMBL data for its homolog, Retinol-binding protein 4, reveals 32 assays and hundreds of potent inhibitors with favorable ligand efficiency indices. Assuming these qualities are conserved across related proteins, drugs can be developed which can block this site. The blocking of this site can help treat diseases like type 2 diabetes and insulin resistance (Graham et al., 2006; Kim & Priefer, 2021).
+
+Graham, T. E., Yang, Q., Blüher, M., et al. (2006). Retinol-binding protein 4 and insulin resistance in lean, obese, and diabetic subjects. New England Journal of Medicine, 354(24), 2552–2563. https://doi.org/10.1056/nejmoa054862
+
+Kim, N., & Priefer, R. (2021). Retinol binding protein 4 antagonists and protein synthesis inhibitors: Potential for therapeutic development. European Journal of Medicinal Chemistry, 226, 113856. https://doi.org/10.1016/j.ejmech.2021.113856
