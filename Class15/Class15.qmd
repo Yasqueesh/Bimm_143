@@ -1,0 +1,118 @@
+---
+title: "Class15"
+author: "Yatheesh Unadi (200030690)"
+format: pdf
+toc: True
+---
+
+Nano is a simple text editor.
+Some key UNIX commands include:
+
+- pwd:   Print Working Directory (where are we)
+- cd:    Change Directory (move around)
+- ls:    list files in current Directory
+- mkdir: Make a new Directory (new folder)
+- less:  Pager to display/read txt files (q to exit)
+- rm:    Remove, i.e. delete BE CAREFUL!!!!
+
+> Q. Can you list out all PDF files in your Downloads?
+
+ls ~/Downloads/*.pdf
+
+> Q. Can I create a new directory in my ~/Downloads dir called pdfs
+
+mkdir ~/Downloads/pdf
+
+> Q. Can I move all my Downloads pdf files to my new pdfs dir 
+     (i.e. tidy up all my PDF files...)
+     
+mv ~/Downloads/*.pdf ~/Downloads/pdfs/.
+
+Change the permissions on our AWS keyfile:
+
+chmod 400 ~/Downloads/bimm143_vunadi.pem
+
+# Save the keyfile to a shell variable $KEY
+KEY="/Users/yatheeshunadi/Downloads/bimm143_vunadi.pem"
+SERVER="ubuntu@ec2-35-88-135-33.us-west-2.compute.amazonaws.com"
+
+# Connect to remote machine:
+
+ssh -i $KEY $SERVER
+
+scp -i $KEY $SERVER:/home/ubuntu/work/mm-second.x.zebrafish.tsv .
+
+> Q1. What does the star character accomplish in gunzip *.faa.gz command here? Ask Barry, or your class neighbor, if you are not sure!
+
+The * acts as a wildcard for any text of any length that matches anything.
+
+> Q2. How many sequences are in this mouse.1.protein.faa file? Hint: Try using grep to figure this out…
+grep -c ">" mouse.1.protein.faa 
+
+Using the above command I get 57055 sequences. 
+
+> Q3. What happens if you run the above head command without the > mm-first.fa part?
+
+The sequences would be printed to the screen/terminal.
+
+> Q4. What happens if you were to use two ‘>’ symbols (i.e. >> mm-first.fa)?
+
+The ">>" would cause whatever is being added to the file to be added at the end. If the file being added to doesn't exist yet, it will be created and then whatever the argument was will be added to it. The > overwrites while the >> adds to the end. 
+
+> Q5. How would you determine how many sequences are in the mm-second.fa file?
+
+grep -c ">" mm-second.fa
+
+## Analyzing Results in R
+
+> Q6. From reading your results into R how many alignments did we generate statistics for in total?
+
+
+```{r}
+res <- read.delim("mm-second.x.zebrafish.tsv", header = F)
+
+colnames(res) <- c("qseqid", "sseqid", "pident",
+                   "length", "mismatch", "gapopen",
+                   "qstart", "qend", "sstart",
+                   "send", "evalue", "bitscore")
+nrow(res)
+```
+> Q7. Using the ggplot2 package make a histogram of the bitscore values. What do you notice here? Recall that larger bitscores are better. What are the 6 number summary statistics of these bitscore values?
+
+```{r}
+library(ggplot2)
+ggplot(res, aes(bitscore)) +
+  geom_histogram() +
+  theme_bw()
+```
+There are not that many high bitscore values. The graph seems to be right skewed. 
+
+```{r}
+summary(res$bitscore)
+```
+> Q8. From a new plot determine if there is a straightforward relationship between percent identity (pident) and bitscore (bitscore) for the alignments we generated (i.e. a plot of pident vs bitscore)?
+
+```{r}
+ggplot(res, aes(pident, bitscore)) +
+  geom_point()
+```
+There seems to be a lose positive relationship however it is not very straightforward. And this makes sense becaues bitscores take into account both percent identity and the length of the alignments. That's why percent identity only partially predicts bitscore.
+
+> Q9. Finally, generate the following plot with associated trend line?
+
+```{r}
+ggplot(res, aes(pident*length, bitscore)) +
+  geom_point(alpha = 0.1) +
+  geom_smooth(method = "lm", color = "red") +
+  labs(x = "Percent Identity * Alignment Length", y = "Bitscore")
+```
+
+> Q10. Can you generate a similar plot with -log(evalue) on the y-axis? Why do we typically work with -log values in this case? Note that an E-value of exactly 0 gives Inf here, so those points will be dropped from your plot.
+
+```{r}
+ggplot(res, aes(pident*length, -log(evalue))) +
+  geom_point(alpha = 0.1) +
+  geom_smooth(method = "lm", color = "red") +
+  labs(x = "Percent Identity * Alignment Length", y = "-log(evalue)")
+```
+We typically work with -log values in this case because e-values can span to many orders of magnitude (from -150 to 1) which might make the resulting graph look like everything is squashed near 0. With -log values however we can actually make sense of the graph and see the differences in e-values. 

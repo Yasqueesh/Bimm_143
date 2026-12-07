@@ -1,0 +1,317 @@
+---
+title: "Class07"
+author: "Yatheesh Unadi (200030690)"
+format: pdf
+editor: visual
+toc: True
+---
+
+## First up kmeans()
+
+Demo od using `kmeans()` function in base R. First make up some data with a known structure.
+
+```{r}
+tmp <- c(rnorm(30, -3), rnorm(30,3))
+x <- cbind(x = tmp, y = rev(tmp))
+plot(x)
+```
+
+Now we have some made up data in `x` let's see how kmeans works with this data
+
+```{r}
+k <- kmeans(x, centers = 2, nstart = 20)
+k
+```
+
+> Q. How many points are in each cluster?
+
+```{r}
+k$size
+```
+
+> Q. How do we get to the cluster membership/assignment?
+
+```{r}
+k$cluster
+```
+
+> Q. what about cluster centers?
+
+```{r}
+k$centers
+```
+
+Now we've got to the main results, so let's use them to plot our data with the kmeans result!
+
+```{r}
+plot(x, col = k$cluster)
+points(k$centers, col = "blue", pch = 15)
+```
+
+## Now for hclust()
+
+We will now cluster the same data `x` with the `hclust()` function. In this case `hclust()` requires a distanc ematrix as an input.
+
+```{r}
+hc <- hclust(dist(x))
+hc
+```
+
+Lets plot our hclust result
+
+```{r}
+plot(hc)
+```
+
+To get our cluster membership vector we need to "cut" the tree with the `cutree()` function:
+
+```{r}
+grps <- cutree(hc, h = 8)
+grps
+```
+
+Now let's plot our data with the hclust() results:
+
+```{r}
+plot(x, col = grps)
+```
+
+## Part 1: PCA of UK Food Data
+
+First we need to import the data:
+
+```{r}
+url <- "https://tinyurl.com/UK-foods"
+x <- read.csv(url)
+```
+
+> Q1. How many rows and columns are in your new data frame named x? What R functions could you use to answer this questions?
+
+```{r}
+dim(x)
+```
+
+Let's check the data:
+
+```{r}
+head(x)
+```
+
+Let's fix this so that the row-names are not a separate column:
+
+```{r}
+rownames(x) <- x[,1]
+x <- x[,-1]
+head(x)
+```
+
+Much better! If we were to run `dim(x)` we would also only see 4 columns:
+
+```{r}
+dim(x)
+```
+
+Can also do it this way:
+
+```{r}
+x <- read.csv(url, row.names=1)
+head(x)
+```
+
+> Q2. Which approach to solving the ‘row-names problem’ mentioned above do you prefer and why? Is one approach more robust than another under certain circumstances?
+
+I think the second method is better because if I were to run the first method multiple times, it would cause more columns to be deleted which we don't want. The second method is safe to run multiple times.
+
+### Spotting major differences and trends
+
+Lets see these data as bar graphs:
+
+```{r}
+# Using base R
+barplot(as.matrix(x), beside=T, col=rainbow(nrow(x)))
+```
+
+> Q3: Changing what optional argument in the above barplot() function results in the following plot?
+
+Changing the logical for the *beside* argument to **FALSE** would give us the following bar plot instead:
+
+```{r}
+barplot(as.matrix(x), beside=F, col=rainbow(nrow(x)))
+```
+
+Now we could use `ggplot()` to make our graphs better looking but we would have to reformat the data into a longer, more tidy version of it using the **tidyr** package. Make sure we install the package in the console and not the document so it doesn't render everytime we update the quarto doc. And then we need to call up the package with the `library()` function.
+
+```{r}
+library(tidyr)
+
+# Convert data to long format for ggplot with `pivot_longer()`
+x_long <- x |> 
+          tibble::rownames_to_column("Food") |> 
+          pivot_longer(cols = -Food, 
+                       names_to = "Country", 
+                       values_to = "Consumption")
+
+dim(x_long)
+```
+
+```{r}
+head(x_long)
+```
+
+Now we can create the grouped bar plot with the `ggplot()` function:
+
+```{r}
+library(ggplot2)
+ggplot(x_long) +
+  aes(x = Country, y = Consumption, fill = Food) +
+  geom_col(position = "dodge") +
+  theme_bw()
+```
+
+> Q4: Changing what optional argument in the above ggplot() code results in a stacked barplot figure?
+
+We can change the value of the **position** argument of the `geom_col()` function to "stack" to get a stacked barplot figure.
+
+```{r}
+ggplot(x_long) +
+  aes(x = Country, y = Consumption, fill = Food) +
+  geom_col(position = "stack") +
+  theme_bw()
+```
+
+### Pairs plot and heatmaps
+
+> We can use the pairs() function to generate all pairwise plots for our countries. Can you make sense of the following code and resulting figure? What does it mean if a given point lies on the diagonal for a given plot?
+
+In the pairs plots, each graph/panel compares two countries by food. A point along the diagonal of the panel means that that food is consumed similarly in both countries.
+
+```{r}
+pairs(x, col=rainbow(nrow(x)), pch=16)
+```
+
+Another type of plot we can use to help us visualize this data in a different way is a heat plot. We have to first install the pheatmap package and call it via `library(pheatmap)`
+
+```{r}
+library(pheatmap)
+
+pheatmap( as.matrix(x) )
+```
+
+> Q6. Based on the pairs and heatmap figures, which countries cluster together and what does this suggest about their food consumption patterns? Can you easily tell what the main differences between N. Ireland and the other countries of the UK in terms of this data-set?
+
+N. Ireland differs the most from the other countries. Despite knowing this fact, its kind of hard to tell why it is the case. This is why we turn to PCA!
+
+### PCA to the rescue!!
+
+The main base R PCA function is called `prcomp()` and we will need to give it the transpose of our input data.
+
+```{r}
+pca <- prcomp(t(x))
+summary(pca)
+```
+
+> Q7. Complete the code below to generate a plot of PC1 vs PC2. The second line adds text labels over the data points.
+
+```{r}
+# Create a data frame for plotting
+df <- as.data.frame(pca$x)
+df$Country <- rownames(df)
+
+# Plot PC1 vs PC2 with ggplot
+ggplot(pca$x) +
+  aes(x = PC1, y = PC2, label = rownames(pca$x)) +
+  geom_point(size = 3) +
+  geom_text(vjust = -0.5) +
+  xlim(-270, 500) +
+  xlab("PC1") +
+  ylab("PC2") +
+  theme_bw()
+```
+
+> Q8. Customize your plot so that the colors of the country names match the colors in our UK and Ireland map and table at start of this document.
+
+```{r}
+# Create a data frame for plotting
+df <- as.data.frame(pca$x)
+df$Country <- rownames(df)
+
+#color vector
+CountryColor <- c(England = "orange",Wales = "red", Scotland = "blue", N.Ireland  = "darkgreen")
+
+# Plot PC1 vs PC2 with ggplot
+ggplot(pca$x) +
+  aes(x = PC1, y = PC2, label = rownames(pca$x)) +
+  geom_point(size = 3) +
+  geom_text(vjust = -0.5, color = CountryColor) +
+  xlim(-270, 500) +
+  xlab("PC1") +
+  ylab("PC2") +
+  theme_bw()
+```
+
+We were able to successfully project the four 17 dimensional graphs onto two principal components to get the above graph. 
+
+We can also use the `summary()` to understand how much each principal component contributes to the total variance of the coordinates.
+
+
+
+```{r}
+z <- summary(pca)
+z$importance
+```
+We can see that the first principal component accounts for about 67% of the variance while the second one accounts for about 29%. In total, the two principal components account for about 96% of the variance of the original data. 
+
+```{r}
+v <- round( pca$sdev^2/sum(pca$sdev^2) * 100 )
+v
+```
+
+
+We can further summarize this information with a plot of variances with respect to the principal component:
+
+```{r}
+# Create scree plot with ggplot
+variance_df <- data.frame(
+  PC = factor(paste0("PC", 1:length(v)), levels = paste0("PC", 1:length(v))),
+  Variance = v
+)
+
+ggplot(variance_df) +
+  aes(x = PC, y = Variance) +
+  geom_col(fill = "steelblue") +
+  xlab("Principal Component") +
+  ylab("Percent Variation") +
+  theme_bw() +
+  theme(axis.text.x = element_text(angle = 0))
+```
+
+We can also understand how much each of the original variables influenced the principal component via the `$rotation` component of the `prcomp()` function.
+
+```{r}
+## Lets focus on PC1 as it accounts for > 90% of variance 
+ggplot(pca$rotation) +
+  aes(x = PC1, 
+      y = reorder(rownames(pca$rotation), PC1)) +
+  geom_col(fill = "steelblue") +
+  xlab("PC1 Loading Score") +
+  ylab("") +
+  theme_bw() +
+  theme(axis.text.y = element_text(size = 9))
+```
+As we can see in the above graph, fresh potatoes and soft drinks contributed to pushing N. Ireland to the right, while the fresh fruit and alcoholic drinks contributed to pushing the other countries toward the left of the plot. 
+
+> Q9: Generate a similar ‘loadings plot’ for PC2. What two food groups feature prominantely and what does PC2 maninly tell us about?
+
+```{r}
+#loading plot for PC2
+ggplot(pca$rotation) +
+  aes(x = PC2, 
+      y = reorder(rownames(pca$rotation), PC2)) +
+  geom_col(fill = "steelblue") +
+  xlab("PC2 Loading Score") +
+  ylab("") +
+  theme_bw() +
+  theme(axis.text.y = element_text(size = 9))
+```
+
+The 2 most dominant foods are fresh potatoes and soft drinks.  

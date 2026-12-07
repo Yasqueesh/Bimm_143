@@ -1,0 +1,299 @@
+---
+title: "Class 13: RNA Seq Analysis with DESeq2"
+author: "Yatheesh Unadi (200030690)"
+format: pdf
+editor: visual
+toc: True
+---
+
+## Background
+
+Today we will do our first RNASeq analysis of a dataset from a study of a common synthetic glucocorticoid, called dexamethasone, on airway smooth muscle cells.
+
+## Data import
+
+There are two input CSV files to read, the first is so called "counts" data and the second is meta data about the design of the experiment (i.e. the columns in "counts")
+
+```{r}
+counts <- read.csv("airway_scaledcounts.csv", row.names = 1)
+metadata <- read.csv("airway_metadata.csv")
+```
+
+> Q1. How many genes are in this dataset?
+
+```{r}
+nrow(counts)
+```
+
+> Q2. How many ‘control’ cell lines do we have?
+
+```{r}
+sum(metadata == "control")
+```
+
+## Analysis
+
+### Our plan
+
+We want to compare "control" vs "treated" (i.e. no drug vs drug experiments). We can calculate the mean count value for every gene (rows) in all 4 "control" experiments and compare it to the mean "count" value in all "treated" experiments (i.e. columns)
+
+1.  Extract all "control" columns
+2.  Calculate the mean for each row (gene) of these columns
+3.  do the same for "treated" to get a `treated.mean`
+
+```{r}
+control.inds <- metadata$dex == "control"
+```
+
+```{r}
+control.counts <- counts[,control.inds]
+dim(control.counts)
+```
+
+> Q3. How would you make the above code in either approach more robust? Is there a function that could help here?
+
+```{r}
+control.mean <- rowMeans(control.counts)
+```
+
+> Q4.
+
+```{r}
+treated.mean <- rowMeans(counts[,metadata$dex == "treated"])
+```
+
+For easy bookkeeping lets store these two means together in one data.frame called `meancounts`
+
+```{r}
+meancounts <- data.frame(control.mean, treated.mean)
+```
+
+> Q5. make a plot with base R or ggplot2
+
+```{r}
+plot(meancounts)
+```
+
+```{r}
+library(ggplot2)
+ggplot(meancounts) +
+  aes(control.mean, treated.mean)+
+  geom_point(alpha = 0.2)
+```
+
+> Q6. Re-draw or pre-plot these on a log-log axis scale
+
+```{r}
+plot(meancounts, log ="xy")
+```
+
+```{r}
+ggplot(meancounts) +
+  aes(control.mean, treated.mean)+
+  geom_point(alpha = 0.2) +
+  scale_y_log10() +
+  scale_x_log10()
+```
+
+We can compare the mean values of treated and control in terms of "log fold change values". Typically we use log2 units of "treated/control":
+
+```{r}
+#no change = 0
+log2(20/20)
+
+#Up regulation, x2 -> 1
+log2(40/20)
+
+# down regulation
+log2(20/40)
+
+```
+
+Let's add our Log2 Fold Change `log2fc` values to our `meancounts` data frame:
+
+```{r}
+meancounts$log2fc <- log2(meancounts$treated.mean/meancounts$control.mean)
+
+head(meancounts)
+```
+
+A common threshold for calling a gene "up regulated" is a log2fc value of +2. For "down regulated" it is a value of -2.
+
+First filter out zero count genes - as we can't say anything about them if we don't have any count data for them.
+
+```{r}
+zero.vals <- which(meancounts[,1:2]==0, arr.ind=TRUE)
+
+to.rm <- unique(zero.vals[,1])
+mycounts <- meancounts[-to.rm,]
+head(mycounts)
+```
+> Q7. What is the purpose of the arr.ind argument in the which() function call above? Why would we then take the first column of the output and need to call the unique() function?
+
+The arr.ind argument also shows the row and column indexes. In this case it shows the gene that has a 0 in which column. We would then only use the first column because we only need to know which genes to not take into account. And we use the unique() function so we don't count a gene twice if it has 0s in both control and treated columns. 
+
+
+> Q8. How many genes are "upregulated" at +2 or above
+
+```{r}
+sum(mycounts$log2fc >= 2)
+```
+
+
+> Q9. How many genes are "upregulated" at +2 or above
+
+```{r}
+sum(mycounts$log2fc <= -2)
+```
+>Q10. Do you trust these results? Why or why not?
+
+I would not trust these results yet because we don't actually know how significant these results are. Can't trust them yet. Need other statistical information like p-value to know how statistically significant these results are. 
+
+## DESeq2 Analysis
+
+Let's do this properly and put a p-value on these differences to keep our inner stats nerd happy!
+
+```{r, message = F}
+library(DESeq2)
+
+```
+
+To use DESeq2 we need to have our input data (our `counts` and `metadata`) stored together in a specific format that DESeq uses.
+
+```{r}
+#setup for DESeq
+dds <- DESeqDataSetFromMatrix(countData = counts, 
+                              colData = metadata, 
+                              design = ~dex)
+```
+
+Now we can run the main analysis with the `DESeq()` function:
+
+```{r}
+dds <- DESeq(dds)
+```
+
+We can get our main results table from this `dds` object with the `results()` function
+
+```{r}
+res <- results(dds)
+head(res)
+```
+
+### Adding annotation data
+
+```{r}
+library("AnnotationDbi")
+library("org.Hs.eg.db")
+```
+
+```{r}
+columns(org.Hs.eg.db)
+```
+
+To add individual columns to our **res** table using the `mapIds()` function
+```{r}
+res$symbol <- mapIds(org.Hs.eg.db,
+                     keys=row.names(res), # Our genenames
+                     keytype="ENSEMBL", # The format of our genenames
+                     column="SYMBOL", # The new format we want to add
+                     multiVals="first")
+head(res)
+```
+
+Let's reorder and arrange the results by adjusted p-value:
+
+```{r}
+ord <- order( res$padj )
+#View(res[ord,])
+head(res[ord,])
+```
+
+
+## Summary Figure
+
+A common visualization in this type of work combines log2fc values and adjusted p-values together into one figure to highlight genes to focus on that both change a lot in expression values and that change is significant. Some people call it a volcano plot:
+
+```{r}
+ggplot(res) + 
+  aes(log2FoldChange, padj)+
+  geom_point()
+  
+```
+
+```{r}
+ggplot(res) + 
+  aes(log2FoldChange, -log(padj))+
+  geom_point()+
+  geom_vline(xintercept =c(2,-2), col ="red")+
+  geom_hline( yintercept = -log(0.05), col = "red")
+  
+  
+```
+
+Add color to our volcano plot to more clearly highlight the subset of genes that we will take forward next day to further analysis...
+
+```{r}
+library(ggplot2)
+# Setup our custom point color vector 
+mycols <- rep("gray", nrow(res))
+mycols[ abs(res$log2FoldChange) > 2 ]  <- "red" 
+
+inds <- (res$padj < 0.05) & (abs(res$log2FoldChange) > 2 )
+mycols[ inds ] <- "blue"
+
+ggplot(res) + 
+  aes(log2FoldChange, -log(padj))+
+  geom_point(col = mycols, shape = 1)+
+  geom_vline(xintercept =c(2,-2), col ="gray")+
+  geom_hline( yintercept = -log(0.05), col = "red") +
+  labs(y = "-Log(P-value)", x = "Log2(FoldChange)")
+```
+## Pathway analysis with R and Bioconductor
+
+```{r, message=FALSE}
+#loading necessary packages
+library(pathview)
+library(gage)
+library(gageData)
+```
+
+```{r}
+data(kegg.sets.hs)
+
+# Examine the first 2 pathways in this kegg set for humans
+head(kegg.sets.hs, 2)
+```
+
+The main `gage()` function requires a named vector of fold changes, where the names of the values are the Entrez gene IDs.
+```{r}
+foldchanges = res$log2FoldChange
+names(foldchanges) = res$entrez
+head(foldchanges)
+```
+
+Now we can run the `gage()` pathway analysis.
+
+```{r}
+# Get the results
+keggres = gage(foldchanges, gsets=kegg.sets.hs)
+attributes(keggres)
+```
+
+```{r}
+# Look at the first three down (less) pathways
+head(keggres$less, 3)
+```
+
+Let's look at the pathway
+
+```{r}
+pathview(gene.data=foldchanges, pathway.id="hsa00232")
+```
+![Caffeine metabolism pathway](hsa00232.pathview.png)
+
+## Save our results so far
+
+```{r}
+write.csv(res, file = "myresults.csv")
+```
